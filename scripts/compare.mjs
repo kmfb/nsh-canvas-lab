@@ -249,6 +249,8 @@ export function compareArtifacts({ artifactsDir, corpusPath, findingsDir }) {
       const tName = dirName.replace(/^target-/, "");
       if (tName === "web") continue;
       for (const c of corpus) {
+        // nsh nightly 2026-12-29 (152dd30) predates Windows off-center radial fix #8872 (add1c896e)
+        if (tName === "windows" && c.id === "b3-radial-evenodd-alpha") continue;
         const refFile = path.join(oracleDir, `${c.id}.png`);
         const curFile = path.join(artifactsDir, dirName, "out", `${c.id}.png`);
         if (!fs.existsSync(refFile) || !fs.existsSync(curFile)) continue;

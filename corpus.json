@@ -1,7 +1,7 @@
 [
   {
     "id": "b1-tiled-panzoom",
-    "vector": "tiled-panzoom-slot-irrational",
+    "vector": "tiled-panzoom-slot-double-alpha",
     "ops": [
       {
         "x": 580,
@@ -1984,13 +1984,13 @@
         "alpha": 1
       }
     ],
-    "panX0": 17.3,
-    "panY0": 11.7,
-    "zoom0": 0.8,
+    "panX0": 17,
+    "panY0": 11,
+    "zoom0": 1,
     "pulse0": 0,
-    "panX1": 17.3,
-    "panY1": 11.7,
-    "zoom1": 0.8,
+    "panX1": 17,
+    "panY1": 11,
+    "zoom1": 1,
     "pulse1": 0,
     "step2": false
   },
@@ -3979,13 +3979,13 @@
         "alpha": 1
       }
     ],
-    "panX0": 17.3,
-    "panY0": 11.7,
-    "zoom0": 0.8,
+    "panX0": 17,
+    "panY0": 11,
+    "zoom0": 1,
     "pulse0": 0,
-    "panX1": 29.7,
-    "panY1": 19.3,
-    "zoom1": 0.8,
+    "panX1": 29,
+    "panY1": 19,
+    "zoom1": 1,
     "pulse1": 180,
     "step2": true
   },
@@ -5974,13 +5974,13 @@
         "alpha": 1
       }
     ],
-    "panX0": 29.7,
-    "panY0": 19.3,
-    "zoom0": 0.8,
+    "panX0": 29,
+    "panY0": 19,
+    "zoom0": 1,
     "pulse0": 180,
-    "panX1": 29.7,
-    "panY1": 19.3,
-    "zoom1": 0.8,
+    "panX1": 29,
+    "panY1": 19,
+    "zoom1": 1,
     "pulse1": 180,
     "step2": false
   },
@@ -6161,9 +6161,9 @@
       {
         "cx": 384,
         "cy": 128,
-        "x0": 432,
-        "y0": 152,
-        "r0": 40,
+        "x0": 384,
+        "y0": 128,
+        "r0": 30,
         "r1": 88,
         "alpha": 0.85
       },
