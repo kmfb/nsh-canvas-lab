@@ -1,0 +1,8 @@
+.nsh/
+target/
+node_modules/
+out/
+out-notiles/
+artifacts/
+findings/
+.DS_Store

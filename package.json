@@ -1,0 +1,17 @@
+{
+  "name": "nsh-canvas-lab",
+  "private": true,
+  "type": "module",
+  "version": "0.1.0",
+  "description": "Cross-platform differential testing harness for Native Shell (nsh) 2D Canvas and TiledCanvas",
+  "scripts": {
+    "gen": "node scripts/gen-corpus.mjs",
+    "compare": "node scripts/compare.mjs",
+    "selftest": "node scripts/selftest.mjs"
+  },
+  "dependencies": {
+    "fast-check": "^3.22.0",
+    "pixelmatch": "^6.0.0",
+    "pngjs": "^7.0.0"
+  }
+}

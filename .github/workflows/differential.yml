@@ -1,0 +1,160 @@
+name: Differential Canvas Matrix
+
+on:
+  workflow_dispatch:
+    inputs:
+      seed:
+        description: "Deterministic fast-check corpus seed"
+        required: false
+        default: "20261231"
+  schedule:
+    - cron: "20 19 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: differential-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - name: Probe latest nsh nightly release
+        run: |
+          curl -fsSL https://api.github.com/repos/longbridge/nsh/releases/tags/nightly | node -e 'const d=JSON.parse(require("fs").readFileSync(0,"utf8")); console.log("nightly:", d.name, d.published_at);' || true
+      - name: Generate deterministic corpus and run selftest
+        env:
+          CANVAS_SEED: ${{ inputs.seed || '20261231' }}
+        run: |
+          npm ci
+          npm run gen
+          npm run selftest
+      - uses: actions/upload-artifact@v4
+        with:
+          name: corpus
+          path: corpus.json
+          retention-days: 7
+
+  matrix:
+    needs: preflight
+    fail-fast: false
+    strategy:
+      matrix:
+        include:
+          - name: web
+            os: ubuntu-latest
+            target: web
+            components: web
+            selfdiff: false
+          - name: linux
+            os: ubuntu-latest
+            target: linux
+            components: ""
+            selfdiff: true
+          - name: gpui
+            os: ubuntu-latest
+            target: gpui
+            components: gpui
+            selfdiff: false
+          - name: windows
+            os: windows-latest
+            target: windows
+            components: ""
+            selfdiff: true
+          - name: macos
+            os: macos-latest
+            target: macos
+            components: ""
+            selfdiff: true
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: corpus
+          path: .
+      - name: Install Linux GTK/Vulkan dependencies
+        if: runner.os == 'Linux' && (matrix.target == 'linux' || matrix.target == 'gpui')
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb dbus-x11 mesa-vulkan-drivers libwebkit2gtk-4.1-0 || true
+      - name: Install NSH nightly CLI and target components
+        uses: native-shell/setup-nsh@v1
+        with:
+          version: nightly
+          components: ${{ matrix.components }}
+      - name: Run differential canvas tests
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p out out-notiles
+          rc=0
+          if [ "${{ matrix.target }}" = "gpui" ]; then
+            env -u DISPLAY -u WAYLAND_DISPLAY GDK_BACKEND=x11 WEBKIT_DISABLE_DMABUF_RENDERER=1 dbus-run-session -- nsh test App.test.tsx --target gpui --headless | tee out/stdout.log || rc=$?
+          elif [ "${{ matrix.target }}" = "linux" ]; then
+            env -u DISPLAY -u WAYLAND_DISPLAY dbus-run-session -- nsh test App.test.tsx --target linux --headless | tee out/stdout.log || rc=$?
+          else
+            nsh test App.test.tsx --target "${{ matrix.target }}" --headless | tee out/stdout.log || rc=$?
+          fi
+          grep '^__NSH_LAB_METRICS__:' out/stdout.log | sed 's/^__NSH_LAB_METRICS__://' > metrics.jsonl || true
+          if [ "${{ matrix.selfdiff }}" = "true" ]; then
+            cp out/v1-tiled-irrational.png out/v1-tiled-backup.png || true
+            if [ "${{ matrix.target }}" = "linux" ]; then
+              NSH_CANVAS_TILES=0 env -u DISPLAY -u WAYLAND_DISPLAY dbus-run-session -- nsh test App.test.tsx --filter v1-tiled-irrational --target linux --headless || true
+            else
+              NSH_CANVAS_TILES=0 nsh test App.test.tsx --filter v1-tiled-irrational --target "${{ matrix.target }}" --headless || true
+            fi
+            if [ -f out/v1-tiled-irrational.png ]; then
+              cp out/v1-tiled-irrational.png out-notiles/v1-tiled-irrational.png
+            fi
+            if [ -f out/v1-tiled-backup.png ]; then
+              mv out/v1-tiled-backup.png out/v1-tiled-irrational.png
+            fi
+          fi
+          exit "$rc"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: target-${{ matrix.name }}
+          path: |
+            out/
+            out-notiles/
+            metrics.jsonl
+          retention-days: 7
+
+  compare:
+    needs: [preflight, matrix]
+    if: always() && needs.preflight.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - uses: actions/download-artifact@v4
+        with:
+          name: corpus
+          path: .
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: target-*
+          path: artifacts
+      - name: Compare targets and generate findings.json
+        run: |
+          npm ci
+          mkdir -p findings
+          node scripts/compare.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: findings
+          path: findings/
+          retention-days: 14
