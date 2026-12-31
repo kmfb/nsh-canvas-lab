@@ -38,17 +38,24 @@ try {
   const shrunk = shrinkMinimalOps(ops, (subset) => subset.some((item) => item.bad));
   assert.ok(shrunk.length <= 2 && shrunk.some((item) => item.bad), `unexpected shrunk=${JSON.stringify(shrunk)}`);
 
-  // 4. Verify compareArtifacts detects Tier-1 self-diff & hit-test mismatch
+  // 4. Verify compareArtifacts detects Tier-1 self-diff, step2-vs-fresh, and hit.rs vs Chromium pixel
   const art = path.join(tmp, "artifacts");
   fs.mkdirSync(path.join(art, "target-macos", "out"), { recursive: true });
   fs.mkdirSync(path.join(art, "target-macos", "out-notiles"), { recursive: true });
   fs.mkdirSync(path.join(art, "target-web", "out"), { recursive: true });
-  fs.writeFileSync(path.join(art, "target-macos", "out", "v1-tiled-irrational.png"), seam2x);
-  fs.writeFileSync(path.join(art, "target-macos", "out-notiles", "v1-tiled-irrational.png"), buf2x);
-  fs.writeFileSync(path.join(art, "target-web", "out", "v1-tiled-irrational.png"), buf1x);
+  fs.writeFileSync(path.join(art, "target-macos", "out", "b1-tiled-panzoom.png"), seam2x);
+  fs.writeFileSync(path.join(art, "target-macos", "out-notiles", "b1-tiled-panzoom.png"), buf2x);
+  fs.writeFileSync(path.join(art, "target-macos", "out", "b1-tiled-step2.png"), seam2x);
+  fs.writeFileSync(path.join(art, "target-macos", "out", "b1-tiled-step2-fresh.png"), buf2x);
+  fs.writeFileSync(path.join(art, "target-web", "out", "b1-tiled-panzoom.png"), buf1x);
+  fs.writeFileSync(path.join(art, "target-web", "out", "b2-hit-path2d-edge.png"), makeSolidPng(512, 544, 255, 255, 255, false));
+  fs.writeFileSync(
+    path.join(art, "target-web", "metrics.jsonl"),
+    JSON.stringify({ caseId: "b2-hit-path2d-edge", hitTests: { "rr-neg-tl-corner": true } }) + "\n"
+  );
   fs.writeFileSync(
     path.join(art, "target-macos", "metrics.jsonl"),
-    JSON.stringify({ caseId: "v3-path2d-hittest", hitTests: { "inner-hole": true } }) + "\n"
+    JSON.stringify({ caseId: "b2-hit-path2d-edge", hitTests: { "rr-neg-tl-corner": false } }) + "\n"
   );
   const corpusPath = path.resolve("corpus.json");
   const report = compareArtifacts({
@@ -56,7 +63,7 @@ try {
     corpusPath,
     findingsDir: path.join(tmp, "findings"),
   });
-  assert.ok(report.finding_count >= 2, `expected >= 2 findings, got ${report.finding_count}`);
+  assert.ok(report.finding_count >= 4, `expected >= 4 findings, got ${report.finding_count}`);
   console.log("SELFTEST PASS", JSON.stringify({ findings: report.finding_count, shrunk_len: shrunk.length }));
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });

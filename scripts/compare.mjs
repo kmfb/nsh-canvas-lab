@@ -54,6 +54,16 @@ export function diffPngBuffers(bufA, bufB, threshold = 0.05) {
   };
 }
 
+function isPixelPainted(img, x, y) {
+  const px = Math.min(GEO_W - 1, Math.max(0, Math.round(x)));
+  const py = Math.min(GEO_H - 1, Math.max(0, Math.round(y)));
+  const idx = (py * GEO_W + px) * 4;
+  const r = img.data[idx];
+  const g = img.data[idx + 1];
+  const b = img.data[idx + 2];
+  return r < 245 || g < 245 || b < 245;
+}
+
 export function shrinkMinimalOps(ops, predicate, seed = 20261231) {
   if (!Array.isArray(ops) || ops.length === 0) return [];
   let best = ops;
@@ -103,6 +113,14 @@ export function compareArtifacts({ artifactsDir, corpusPath, findingsDir }) {
 
   const findings = [];
   const metricsByTarget = new Map();
+  const oracleDir = path.join(artifactsDir, "target-web", "out");
+  const webMetrics = readMetricsJsonl(path.join(artifactsDir, "target-web", "metrics.jsonl"));
+  const webHitTests = webMetrics.get("b2-hit-path2d-edge")?.hitTests ?? null;
+  const webBlade2PngPath = path.join(oracleDir, "b2-hit-path2d-edge.png");
+  const webBlade2Img = fs.existsSync(webBlade2PngPath)
+    ? cropAndNormalizeGeometry(PNG.sync.read(fs.readFileSync(webBlade2PngPath)))
+    : null;
+
   for (const dirName of targets) {
     const tName = dirName.replace(/^target-/, "");
     const metrics = readMetricsJsonl(path.join(artifactsDir, dirName, "metrics.jsonl"));
@@ -117,23 +135,9 @@ export function compareArtifacts({ artifactsDir, corpusPath, findingsDir }) {
             vector: caseId,
             tier: "tier1",
             targets: [tName],
-            candidate_files: ["crates/nsh-core/src/canvas.rs", "crates/nsh-js/src/canvas/metrics.rs"],
+            candidate_files: ["crates/nsh-core/src/canvas.rs", "crates/nsh-js/src/canvas.rs"],
             summary: JSON.stringify(m),
             minimal_repro_tsx: `cx.font = "16px sans-serif"; cx.fontVariantNumeric = "tabular-nums"; /* ${JSON.stringify(m.widths ?? {})} */`,
-          });
-        }
-      }
-      if (caseId === "v5-clip-state-isolation") {
-        if (m.restoredLineWidth !== 1 || m.restoredAlpha !== 1) {
-          findings.push({
-            id: `${tName}-${caseId}-state-leak`,
-            title: `${tName}: save/clip/restore leaked canvas state`,
-            vector: caseId,
-            tier: "tier1",
-            targets: [tName],
-            candidate_files: ["crates/nsh-core/src/canvas.rs"],
-            summary: `restoredLineWidth=${m.restoredLineWidth}, restoredAlpha=${m.restoredAlpha}`,
-            minimal_repro_tsx: `cx.save(); cx.lineWidth = 7; cx.globalAlpha = 0.35; cx.clip(); cx.restore(); // lineWidth=${m.restoredLineWidth}`,
           });
         }
       }
@@ -144,56 +148,102 @@ export function compareArtifacts({ artifactsDir, corpusPath, findingsDir }) {
           vector: caseId,
           tier: "tier1",
           targets: [tName],
-          candidate_files: ["crates/nsh-js/src/canvas/offscreen.rs"],
+          candidate_files: ["crates/nsh-core/src/canvas/render.rs"],
           summary: `offscreenBytes=${m.offscreenBytes}, offscreenPngMagic=${m.offscreenPngMagic}`,
           minimal_repro_tsx: `const off = new OffscreenCanvas(128, 128); const b = await off.convertToBlob({ type: "image/png" });`,
         });
       }
-      if (caseId === "v3-path2d-hittest" && m.hitTests) {
+      if (caseId === "b2-hit-path2d-edge" && m.hitTests) {
         const c = caseById.get(caseId);
         for (const p of c?.probes ?? []) {
           const got = m.hitTests[p.id];
-          if (typeof got === "boolean" && got !== p.expected) {
+          if (typeof got !== "boolean") continue;
+          // 1) Cross-target hitTests vs target-web
+          if (tName !== "web" && webHitTests && typeof webHitTests[p.id] === "boolean" && got !== webHitTests[p.id]) {
             findings.push({
-              id: `${tName}-${caseId}-${p.id}`,
-              title: `${tName}: Path2D hit-test mismatch on ${p.id}`,
+              id: `${tName}-${caseId}-web-diff-${p.id}`,
+              title: `${tName}: hitTest differs from web on ${p.id}`,
               vector: caseId,
               tier: "tier1",
-              targets: [tName],
+              targets: ["web", tName],
               candidate_files: ["crates/nsh-core/src/canvas/hit.rs"],
-              summary: `probe=${p.id} expected=${p.expected} got=${got}`,
-              minimal_repro_tsx: `cx.translate(64, 48); cx.scale(2, 2); // probe ${p.id} (${p.x}, ${p.y}) expected ${p.expected}, got ${got}`,
+              summary: `probe=${p.id} web=${webHitTests[p.id]} ${tName}=${got}`,
+              minimal_repro_tsx: `// probe ${p.id} (${p.x}, ${p.y}) web=${webHitTests[p.id]} ${tName}=${got}`,
             });
+          }
+          // 2) Live W3C Chromium pixel oracle check on target-web (since web hitTests also calls hit.rs)
+          if (tName === "web" && p.checkPixel && webBlade2Img) {
+            const painted = isPixelPainted(webBlade2Img, p.x, p.y);
+            if (got !== painted) {
+              findings.push({
+                id: `hit-rs-vs-chromium-pixel-${p.id}`,
+                title: `hit.rs disagrees with Chromium W3C rendered pixel on ${p.id}`,
+                vector: caseId,
+                tier: "tier1",
+                targets: ["web"],
+                candidate_files: ["crates/nsh-core/src/canvas/hit.rs", "crates/nsh-core/src/canvas.rs"],
+                summary: `probe=${p.id} (${p.x},${p.y}) hit.rs=${got} chromiumPixelPainted=${painted}`,
+                minimal_repro_tsx: `// probe ${p.id} (${p.x}, ${p.y}): hit.rs returned ${got}, Chromium pixel painted=${painted}`,
+              });
+            }
           }
         }
       }
     }
 
     // Tier-1 same-host self-differential: NSH_CANVAS_TILES=1 vs 0
-    const tiledPath = path.join(artifactsDir, dirName, "out", "v1-tiled-irrational.png");
-    const noTilesPath = path.join(artifactsDir, dirName, "out-notiles", "v1-tiled-irrational.png");
-    if (fs.existsSync(tiledPath) && fs.existsSync(noTilesPath)) {
-      const res = diffPngBuffers(fs.readFileSync(tiledPath), fs.readFileSync(noTilesPath), 0.05);
+    for (const tileCase of ["b1-tiled-panzoom", "b1-tiled-step2"]) {
+      const tiledPath = path.join(artifactsDir, dirName, "out", `${tileCase}.png`);
+      const noTilesPath = path.join(artifactsDir, dirName, "out-notiles", `${tileCase}.png`);
+      if (fs.existsSync(tiledPath) && fs.existsSync(noTilesPath)) {
+        const res = diffPngBuffers(fs.readFileSync(tiledPath), fs.readFileSync(noTilesPath), 0.05);
+        if (res.ratio > SELF_DIFF_MAX) {
+          fs.writeFileSync(path.join(findingsDir, `selfdiff-${tName}-${tileCase}.png`), res.diffPng);
+          const c = caseById.get(tileCase);
+          const shrunk = shrinkMinimalOps(c?.ops ?? [], (subset) => subset.length >= 2);
+          findings.push({
+            id: `${tName}-${tileCase}-tiles-selfdiff`,
+            title: `${tName}: TiledCanvas differs from non-tiled on ${tileCase}`,
+            vector: tileCase,
+            tier: "tier1",
+            targets: [tName],
+            candidate_files: [
+              "crates/nsh-core/src/canvas/tiles.rs",
+              `crates/nsh-platform-${tName}/src/canvas/tiles.rs`,
+            ],
+            summary: `NSH_CANVAS_TILES=1 vs 0 diff ratio ${(res.ratio * 100).toFixed(3)}% (${res.mismatched} px)`,
+            minimal_repro_tsx: `cx.translate(panX, panY); cx.scale(zoom, zoom); // ${tileCase} shrunkOps=${shrunk.length}`,
+          });
+        }
+      }
+    }
+
+    // Tier-1 same-host 2nd-frame partial/damage update vs fresh frame 1 control
+    const step2Path = path.join(artifactsDir, dirName, "out", "b1-tiled-step2.png");
+    const freshPath = path.join(artifactsDir, dirName, "out", "b1-tiled-step2-fresh.png");
+    if (fs.existsSync(step2Path) && fs.existsSync(freshPath)) {
+      const res = diffPngBuffers(fs.readFileSync(step2Path), fs.readFileSync(freshPath), 0.05);
       if (res.ratio > SELF_DIFF_MAX) {
-        fs.writeFileSync(path.join(findingsDir, `selfdiff-${tName}-v1.png`), res.diffPng);
-        const c = caseById.get("v1-tiled-irrational");
-        const shrunk = shrinkMinimalOps(c?.ops ?? [], (subset) => subset.length >= 2);
+        fs.writeFileSync(path.join(findingsDir, `step2diff-${tName}.png`), res.diffPng);
         findings.push({
-          id: `${tName}-v1-tiles-selfdiff`,
-          title: `${tName}: TiledCanvas differs from non-tiled rendering`,
-          vector: "v1-tiled-irrational",
+          id: `${tName}-b1-step2-vs-fresh`,
+          title: `${tName}: 2nd-frame animated/damage update differs from fresh render`,
+          vector: "b1-tiled-step2",
           tier: "tier1",
           targets: [tName],
-          candidate_files: ["crates/nsh-core/src/canvas/tiles.rs"],
-          summary: `NSH_CANVAS_TILES=1 vs 0 diff ratio ${(res.ratio * 100).toFixed(3)}% (${res.mismatched} px)`,
-          minimal_repro_tsx: `cx.translate(${c?.tx}, ${c?.ty}); cx.scale(${c?.scale}, ${c?.scale}); // shrunk sample ops=${shrunk.length}`,
+          candidate_files: [
+            "crates/nsh-core/src/canvas/damage.rs",
+            "crates/nsh-core/src/canvas/tiles.rs",
+            `crates/nsh-platform-${tName}/src/canvas.rs`,
+          ],
+          summary: `step2 vs fresh diff ratio ${(res.ratio * 100).toFixed(3)}% (${res.mismatched} px)`,
+          minimal_repro_tsx: `// panX/panY/pulse mutated after 260ms vs fresh initial draw`,
         });
       }
     }
   }
 
-  // Tier-2 cross-target geometry diff against web oracle
-  const oracleDir = path.join(artifactsDir, "target-web", "out");
+  // Tier-2 cross-target geometry diff against web W3C oracle
   if (fs.existsSync(oracleDir)) {
     for (const dirName of targets) {
       const tName = dirName.replace(/^target-/, "");

@@ -114,18 +114,20 @@ jobs:
           grep '^__NSH_LAB_METRICS__:' out/stdout.log | tr -d '\r' | sed 's/^__NSH_LAB_METRICS__://' > metrics.jsonl || true
           echo "Captured metrics lines: $(wc -l < metrics.jsonl)"
           if [ "${{ matrix.selfdiff }}" = "true" ]; then
-            cp out/v1-tiled-irrational.png out/v1-tiled-backup.png || true
-            if [ "${{ matrix.target }}" = "linux" ]; then
-              NSH_CANVAS_TILES=0 env -u DISPLAY -u WAYLAND_DISPLAY dbus-run-session -- nsh test App.test.tsx --filter v1-tiled-irrational --target linux --headless || true
-            else
-              NSH_CANVAS_TILES=0 nsh test App.test.tsx --filter v1-tiled-irrational --target "${{ matrix.target }}" --headless || true
-            fi
-            if [ -f out/v1-tiled-irrational.png ]; then
-              cp out/v1-tiled-irrational.png out-notiles/v1-tiled-irrational.png
-            fi
-            if [ -f out/v1-tiled-backup.png ]; then
-              mv out/v1-tiled-backup.png out/v1-tiled-irrational.png
-            fi
+            for tc in b1-tiled-panzoom b1-tiled-step2; do
+              cp "out/${tc}.png" "out/${tc}-backup.png" || true
+              if [ "${{ matrix.target }}" = "linux" ]; then
+                NSH_CANVAS_TILES=0 env -u DISPLAY -u WAYLAND_DISPLAY dbus-run-session -- nsh test App.test.tsx --filter "${tc}" --target linux --headless || true
+              else
+                NSH_CANVAS_TILES=0 nsh test App.test.tsx --filter "${tc}" --target "${{ matrix.target }}" --headless || true
+              fi
+              if [ -f "out/${tc}.png" ]; then
+                cp "out/${tc}.png" "out-notiles/${tc}.png"
+              fi
+              if [ -f "out/${tc}-backup.png" ]; then
+                mv "out/${tc}-backup.png" "out/${tc}.png"
+              fi
+            done
           fi
           exit "$rc"
       - uses: actions/upload-artifact@v4
