@@ -105,13 +105,14 @@ jobs:
           mkdir -p out out-notiles
           rc=0
           if [ "${{ matrix.target }}" = "gpui" ]; then
-            env -u DISPLAY -u WAYLAND_DISPLAY GDK_BACKEND=x11 WEBKIT_DISABLE_DMABUF_RENDERER=1 dbus-run-session -- nsh test App.test.tsx --target gpui --headless | tee out/stdout.log || rc=$?
+            env -u DISPLAY -u WAYLAND_DISPLAY GDK_BACKEND=x11 WEBKIT_DISABLE_DMABUF_RENDERER=1 dbus-run-session -- nsh test App.test.tsx --target gpui --headless 2>&1 | tee out/stdout.log || rc=$?
           elif [ "${{ matrix.target }}" = "linux" ]; then
-            env -u DISPLAY -u WAYLAND_DISPLAY dbus-run-session -- nsh test App.test.tsx --target linux --headless | tee out/stdout.log || rc=$?
+            env -u DISPLAY -u WAYLAND_DISPLAY dbus-run-session -- nsh test App.test.tsx --target linux --headless 2>&1 | tee out/stdout.log || rc=$?
           else
-            nsh test App.test.tsx --target "${{ matrix.target }}" --headless | tee out/stdout.log || rc=$?
+            nsh test App.test.tsx --target "${{ matrix.target }}" --headless 2>&1 | tee out/stdout.log || rc=$?
           fi
-          grep '^__NSH_LAB_METRICS__:' out/stdout.log | sed 's/^__NSH_LAB_METRICS__://' > metrics.jsonl || true
+          grep '^__NSH_LAB_METRICS__:' out/stdout.log | tr -d '\r' | sed 's/^__NSH_LAB_METRICS__://' > metrics.jsonl || true
+          echo "Captured metrics lines: $(wc -l < metrics.jsonl)"
           if [ "${{ matrix.selfdiff }}" = "true" ]; then
             cp out/v1-tiled-irrational.png out/v1-tiled-backup.png || true
             if [ "${{ matrix.target }}" = "linux" ]; then
