@@ -44,8 +44,8 @@ jobs:
 
   matrix:
     needs: preflight
-    fail-fast: false
     strategy:
+      fail-fast: false
       matrix:
         include:
           - name: web
