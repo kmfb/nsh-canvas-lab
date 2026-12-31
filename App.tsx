@@ -106,30 +106,34 @@ function drawCase(cx: any, c: AnyCase, metrics: Record<string, unknown>) {
 }
 
 function App() {
-  const active = signal<AnyCase>(corpus[0]);
+  const active = signal<AnyCase | null>(null);
   const readyId = signal("loading");
 
   Storage.getItem("caseId").then(async (id) => {
     const found = corpus.find((item) => item.id === id) ?? corpus[0];
-    active.set(found);
-    const metrics: Record<string, unknown> = { caseId: found.id, vector: found.vector };
     if (found.id === "v6-offscreen-blob" && "size" in found) {
-      const off = new OffscreenCanvas(found.size, found.size);
-      const ocx = off.getContext("2d");
-      ocx.fillStyle = found.color;
-      ocx.fillRect(0, 0, found.size, found.size);
-      const blob = await off.convertToBlob({ type: "image/png" });
-      const bytes = new Uint8Array(await blob.arrayBuffer());
-      metrics.offscreenBytes = bytes.length;
-      metrics.offscreenPngMagic =
-        bytes.length >= 8 &&
-        bytes[0] === 0x89 &&
-        bytes[1] === 0x50 &&
-        bytes[2] === 0x4e &&
-        bytes[3] === 0x47;
+      const metrics: Record<string, unknown> = { caseId: found.id, vector: found.vector };
+      try {
+        const off = new OffscreenCanvas(found.size, found.size);
+        const ocx = off.getContext("2d");
+        ocx.fillStyle = found.color;
+        ocx.fillRect(0, 0, found.size, found.size);
+        const blob = await off.convertToBlob({ type: "image/png" });
+        const bytes = new Uint8Array(await blob.arrayBuffer());
+        metrics.offscreenBytes = bytes.length;
+        metrics.offscreenPngMagic =
+          bytes.length >= 8 &&
+          bytes[0] === 0x89 &&
+          bytes[1] === 0x50 &&
+          bytes[2] === 0x4e &&
+          bytes[3] === 0x47;
+      } catch (err) {
+        metrics.offscreenPngMagic = false;
+        metrics.error = String(err);
+      }
+      await Storage.setItem("metrics", JSON.stringify(metrics));
     }
-    await Storage.setItem("metrics", JSON.stringify(metrics));
-    readyId.set(found.id);
+    active.set(found);
   });
 
   return (
@@ -138,10 +142,15 @@ function App() {
         style={{ width: W, height: H }}
         draw={(cx) => {
           const c = active();
+          if (!c) return;
           const metrics: Record<string, unknown> = { caseId: c.id, vector: c.vector };
           drawCase(cx, c, metrics);
-          if (c.id !== "v6-offscreen-blob") {
-            void Storage.setItem("metrics", JSON.stringify(metrics));
+          if (c.id === "v6-offscreen-blob") {
+            readyId.set(c.id);
+          } else {
+            void Storage.setItem("metrics", JSON.stringify(metrics)).then(() => {
+              readyId.set(c.id);
+            });
           }
         }}
       />

@@ -85,7 +85,14 @@ jobs:
         if: runner.os == 'Linux' && (matrix.target == 'linux' || matrix.target == 'gpui')
         run: |
           sudo apt-get update
-          sudo apt-get install -y xvfb dbus-x11 mesa-vulkan-drivers libwebkit2gtk-4.1-0 || true
+          sudo apt-get install -y --no-install-recommends \
+            xvfb xauth dbus-x11 at-spi2-core \
+            libgtk-4-1 libwebkitgtk-6.0-4 libwebkit2gtk-4.1-0 \
+            libvulkan1 mesa-vulkan-drivers \
+            libxkbcommon0 libxkbcommon-x11-0 \
+            libx11-xcb1 libxcb1 libwayland-client0 \
+            libgstreamer1.0-0 libgstreamer-plugins-base1.0-0 \
+            fonts-noto-color-emoji
       - name: Install NSH nightly CLI and target components
         uses: native-shell/setup-nsh@v1
         with:

@@ -3,14 +3,9 @@
   "id": "dev.kmfb.nsh.canvaslab",
   "version": "0.1.0",
   "window": {
-    "title": "NSH Canvas Lab",
-    "width": 512,
-    "height": 544
+    "title": "NSH Canvas Lab"
   },
   "capabilities": {
-    "fs": {
-      "read": ["${dataDir}"],
-      "write": ["${dataDir}"]
-    }
+    "windows": true
   }
 }
